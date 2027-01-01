@@ -36,6 +36,11 @@ export function generateWebDavXml(
   items: WebDavXmlItem[],
   self?: { modified?: string; etag?: string },
 ): string {
+  const asIsoDate = (v?: string): string => {
+    if (!v) return new Date(0).toISOString()
+    const t = new Date(v)
+    return Number.isFinite(t.getTime()) ? t.toISOString() : new Date(0).toISOString()
+  }
   const asHttpDate = (v?: string): string => {
     if (!v) return new Date(0).toUTCString()
     const t = new Date(v)
@@ -59,6 +64,8 @@ export function generateWebDavXml(
   xml += `        <d:resourcetype><d:collection/></d:resourcetype>\n`
   xml += `        <d:displayname>${escapeXml(selfName)}</d:displayname>\n`
   xml += `        <d:getlastmodified>${asHttpDate(self?.modified)}</d:getlastmodified>\n`
+    xml += `        <d:getcontentlength>0</d:getcontentlength>\n`
+    xml += `        <d:creationdate>${asIsoDate(self?.modified)}</d:creationdate>\n`
   if (self?.etag) {
     xml += `        <d:getetag>${escapeXml(self.etag)}</d:getetag>\n`
   }
@@ -76,6 +83,8 @@ export function generateWebDavXml(
     xml += `      <d:prop>\n`
     if (item.isFolder) {
       xml += `        <d:resourcetype><d:collection/></d:resourcetype>\n`
+      xml += `        <d:getcontentlength>0</d:getcontentlength>\n`
+      xml += `        <d:getcontenttype>${escapeXml(item.contentType || "application/octet-stream")}</d:getcontenttype>\n`
     } else {
       xml += `        <d:resourcetype/>\n`
       xml += `        <d:getcontentlength>${Number(item.size || 0)}</d:getcontentlength>\n`
@@ -83,6 +92,7 @@ export function generateWebDavXml(
     }
     xml += `        <d:displayname>${escapeXml(item.name)}</d:displayname>\n`
     xml += `        <d:getlastmodified>${asHttpDate(item.modified)}</d:getlastmodified>\n`
+      xml += `        <d:creationdate>${asIsoDate(item.modified)}</d:creationdate>\n`
     if (item.etag) {
       xml += `        <d:getetag>${escapeXml(item.etag)}</d:getetag>\n`
     }
