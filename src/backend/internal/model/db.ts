@@ -1015,7 +1015,7 @@ const ensureDefaultMetas = (db: any) => {
 }
 
 /**
- * Request-scoped memoization for getDb().
+ * Module-level 10-minute cache for getDb() (users/storages/settings).
  *
  * A single /api/fs/list triggers 6-8 full KV reads plus a full JSON.parse of
  * the config. Alibaba ESA caps a request at exactly 8 KV subrequests, so one
@@ -1023,21 +1023,21 @@ const ensureDefaultMetas = (db: any) => {
  *
  * Two layers:
  *  1. in-flight de-duplication — concurrent callers share one KV read.
- *  2. short-TTL memoization — sequential calls within a request reuse it.
+ *  2. 10-minute memoization — later calls (incl. PROPFIND) reuse it without re-reading KV.
  *
- * Trade-off worth knowing: on Workers `env` is shared across requests within
- * an isolate, so a cache hung directly on it would never expire.
- * AsyncLocalStorage would give exact per-request scope but is unavailable on
- * EdgeOne/ESA/Vercel (nodejs_compat is only declared in wrangler.toml). A 1s
- * TTL is the portable middle ground — worst case a concurrent isolate sees
- * config up to 1s stale, and saveDb() refreshes the cache on every write.
+ * Trade-off: another isolate/process may see config up to 10 minutes
+ * stale. Module-level (not keyed by `env`), so getDb() without envCtx
+ * (PROPFIND/storage internals) also hits it. saveDb() invalidates and
+ * refreshes the cache on every write in this isolate.
+ * All KV-backed config reads funnel through getDb()/loadDb() here,
+ * so this single cache covers users/storages/settings uniformly.
  *
- * TODO: threading `db` down from the handler gives exact per-request scope,
- * but touches all ~83 call sites.
+ * Direct secret reads are already cached in getEncryptionKey().
+ * Status probes intentionally stay uncached.
  */
-const DB_CACHE_TTL_MS = 1000
-const dbCache = new WeakMap<object, { ts: number; db: any }>()
-const dbInflight = new WeakMap<object, Promise<any>>()
+const DB_CACHE_TTL_MS = 10 * 60 * 1000
+let dbCache: { ts: number; db: any } | null = null
+let dbInFlight: Promise<any> | null = null
 
 /**
  * 取不到加密密钥时重试若干次。
@@ -1157,26 +1157,26 @@ export const getDb = async (envCtx?: any) => {
   if (envCtx) {
     globalEnvCtx = envCtx
   }
-  // envCtx is the cache key — without it there is nothing safe to scope to.
-  if (!envCtx) return loadDb(envCtx)
+  // Module-level cache: envCtx only refreshes globalEnvCtx for loadDb.
+  // No envCtx: serve module cache; loadDb uses globalEnvCtx.
 
   // 1) Concurrent de-duplication: concurrent callers share a single KV read.
-  const pending = dbInflight.get(envCtx)
+  const pending = dbInFlight
   if (pending) return pending
 
-  // 2) Short-TTL memoization: sequential calls in one request reuse the result.
-  const hit = dbCache.get(envCtx)
+  // 2) 10-minute memoization: later calls reuse it without re-reading KV.
+  const hit = dbCache
   if (hit && Date.now() - hit.ts < DB_CACHE_TTL_MS) return hit.db
 
   const promise = loadDb(envCtx)
     .then((db) => {
-      dbCache.set(envCtx, { ts: Date.now(), db })
+      if (dbInFlight === promise) dbCache = { ts: Date.now(), db }
       return db
     })
     .finally(() => {
-      dbInflight.delete(envCtx)
+      if (dbInFlight === promise) dbInFlight = null
     })
-  dbInflight.set(envCtx, promise)
+  dbInFlight = promise
   return promise
 }
 
@@ -1637,9 +1637,9 @@ export const saveDb = async (
 
   memoryDb = data
   dbWriteBlocked = false
-  // Refresh the request cache so any getDb() later in this request observes
-  // the write rather than a pre-write snapshot.
-  if (envCtx) dbCache.set(envCtx, { ts: Date.now(), db: data })
+  // Invalidate the module cache on write so no getDb() observes
+  // a pre-write snapshot; refreshed after persist succeeds.
+  dbCache = null; dbInFlight = null // invalidate on write; refreshed after persist
   const backend = await getStoreBackend(activeEnv)
   const configured = backend.isConfigured
     ? await backend.isConfigured(activeEnv)
@@ -1662,7 +1662,7 @@ export const saveDb = async (
     console.log(
       `[DB] saveDb: sealed data size=${JSON.stringify(sealed).length} bytes`,
     )
-    await backend.save(sealed, activeEnv)
+    await backend.save(sealed, activeEnv); dbCache = { ts: Date.now(), db: data }
   } catch (err: any) {
     console.error(
       `[DB] saveDb FAILED: backend=${backend.name}, error=${err?.message || err}`,
