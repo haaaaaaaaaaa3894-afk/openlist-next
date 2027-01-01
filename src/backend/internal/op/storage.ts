@@ -1501,7 +1501,7 @@ export async function getItem(
   return {
     item,
     provider: driverName,
-    rawUrl: `/api/p${virtualPath.startsWith("/") ? "" : "/"}${virtualPath}`,
+    rawUrl: (item as any).raw_url || `/api/p${virtualPath.startsWith("/") ? "" : "/"}${virtualPath}`,
   }
 }
 
