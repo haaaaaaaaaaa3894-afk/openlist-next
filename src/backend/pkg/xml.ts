@@ -47,7 +47,7 @@ export function generateWebDavXml(
 
   // Current folder description
   xml += `  <d:response>\n`
-  xml += `    <d:href>${escapeXml(path)}</d:href>\n`
+  xml += `    <d:href>${escapeXml(encodeURI(path))}</d:href>\n`
   xml += `    <d:propstat>\n`
   xml += `      <d:prop>\n`
   xml += `        <d:resourcetype><d:collection/></d:resourcetype>\n`
@@ -62,7 +62,7 @@ export function generateWebDavXml(
 
   // Children
   for (const item of items) {
-    const itemHref = `${path}${path.endsWith("/") ? "" : "/"}${encodeURIComponent(item.name)}`
+    const itemHref = `${encodeURI(path)}${path.endsWith("/") ? "" : "/"}${encodeURIComponent(item.name)}`
     xml += `  <d:response>\n`
     xml += `    <d:href>${escapeXml(itemHref)}</d:href>\n`
     xml += `    <d:propstat>\n`
