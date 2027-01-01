@@ -45,12 +45,19 @@ export function generateWebDavXml(
   let xml = `<?xml version="1.0" encoding="utf-8" ?>\n`
   xml += `<d:multistatus xmlns:d="DAV:">\n`
 
+  const selfNameRaw = path.replace(/\/+$/, "").split("/").pop() || ""
+  let selfName = selfNameRaw
+  try {
+    selfName = decodeURIComponent(selfNameRaw)
+  } catch {}
+
   // Current folder description
   xml += `  <d:response>\n`
   xml += `    <d:href>${escapeXml(encodeURI(path))}</d:href>\n`
   xml += `    <d:propstat>\n`
   xml += `      <d:prop>\n`
   xml += `        <d:resourcetype><d:collection/></d:resourcetype>\n`
+  xml += `        <d:displayname>${escapeXml(selfName)}</d:displayname>\n`
   xml += `        <d:getlastmodified>${asHttpDate(self?.modified)}</d:getlastmodified>\n`
   if (self?.etag) {
     xml += `        <d:getetag>${escapeXml(self.etag)}</d:getetag>\n`
@@ -62,7 +69,7 @@ export function generateWebDavXml(
 
   // Children
   for (const item of items) {
-    const itemHref = `${encodeURI(path)}${path.endsWith("/") ? "" : "/"}${encodeURIComponent(item.name)}`
+    const itemHref = `${encodeURI(path)}${path.endsWith("/") ? "" : "/"}${encodeURIComponent(item.name)}${item.isFolder ? "/" : ""}`
     xml += `  <d:response>\n`
     xml += `    <d:href>${escapeXml(itemHref)}</d:href>\n`
     xml += `    <d:propstat>\n`
@@ -74,6 +81,7 @@ export function generateWebDavXml(
       xml += `        <d:getcontentlength>${Number(item.size || 0)}</d:getcontentlength>\n`
       xml += `        <d:getcontenttype>${escapeXml(item.contentType || "application/octet-stream")}</d:getcontenttype>\n`
     }
+    xml += `        <d:displayname>${escapeXml(item.name)}</d:displayname>\n`
     xml += `        <d:getlastmodified>${asHttpDate(item.modified)}</d:getlastmodified>\n`
     if (item.etag) {
       xml += `        <d:getetag>${escapeXml(item.etag)}</d:getetag>\n`
