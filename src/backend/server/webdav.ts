@@ -254,7 +254,7 @@ webdavRouter.all("/*", async (c) => {
             ...validators,
             "Cache-Control": "no-cache",
             Location:
-              rawUrl || `/api/p${davPath.startsWith("/") ? "" : "/"}${davPath}`,
+              encodeURI(rawUrl || `/api/p${davPath.startsWith("/") ? "" : "/"}${davPath}`),
           },
         })
       }
