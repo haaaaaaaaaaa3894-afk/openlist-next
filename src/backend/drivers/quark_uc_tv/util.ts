@@ -50,6 +50,11 @@ const CONFS: Record<"quark" | "uc", Conf> = {
   },
 }
 
+/* 模块级内存缓存（10 分钟）：同一实例进程内复用目录与令牌，避免重复请求。 */
+const CACHE_TTL_MS = 10 * 60 * 1000
+const filesCache = new Map<string, { time: number; files: QuarkTvFile[] }>()
+const tokenCache = new Map<   string,   { time: number; accessToken: string; refreshToken: string } >()
+
 export class ClientQuarkUcTv {
   private conf: Conf
   private addition: DriverQuarkUcTvAddition
@@ -131,6 +136,7 @@ export class ClientQuarkUcTv {
       errInfo.includes("token无效") ||
       errInfo.includes("token 无效")
     if (tokenInvalid) {
+      tokenCache.delete(this.addition.refresh_token)
       await this.refreshToken()
       return this.request<T>(pathname, method, extraQuery)
     }
@@ -141,6 +147,14 @@ export class ClientQuarkUcTv {
   }
 
   private async refreshToken(): Promise<void> {
+    const tokenKey = this.addition.refresh_token
+    const cachedToken = tokenCache.get(tokenKey)
+    if (cachedToken && Date.now() - cachedToken.time < CACHE_TTL_MS) {
+      this.accessToken = cachedToken.accessToken
+      if (cachedToken.refreshToken)
+        this.addition.refresh_token = cachedToken.refreshToken
+      return
+    }
     const pathname = "/token"
     const { reqId } = await this.generateSign("POST", pathname)
     const body: Record<string, string> = {
@@ -164,6 +178,13 @@ export class ClientQuarkUcTv {
     if (!d.access_token) throw new Error("[QuarkTV] refresh token empty")
     this.accessToken = d.access_token
     if (d.refresh_token) this.addition.refresh_token = d.refresh_token
+    const tokenEntry = {
+      time: Date.now(),
+      accessToken: this.accessToken,
+      refreshToken: this.addition.refresh_token,
+    }
+    tokenCache.set(tokenKey, tokenEntry)
+    tokenCache.set(this.addition.refresh_token, tokenEntry)
   }
 
   async getFiles(parentFid: string): Promise<QuarkTvFile[]> {
@@ -172,6 +193,11 @@ export class ClientQuarkUcTv {
     const pageSize = 100
     const desc = this.addition.order_direction === "asc" ? "0" : "1"
     const orderBy = this.addition.order_by === "file_name" ? "1" : "3"
+    const cacheKey =
+      this.addition.refresh_token + "|" + parentFid + "|" + orderBy + "|" + desc
+    const cachedFiles = filesCache.get(cacheKey)
+    if (cachedFiles && Date.now() - cachedFiles.time < CACHE_TTL_MS)
+      return cachedFiles.files
     while (true) {
       const resp = await this.request<QuarkTvCommonResp>("/file", "GET", {
         method: "list",
@@ -191,6 +217,7 @@ export class ClientQuarkUcTv {
       if (pageIndex * pageSize >= total) break
       pageIndex++
     }
+    filesCache.set(cacheKey, { time: Date.now(), files: all })
     return all
   }
 
