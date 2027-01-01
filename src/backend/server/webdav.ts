@@ -178,7 +178,7 @@ webdavRouter.all("/*", async (c) => {
         const depth = depthHeader === "0" ? "0" : "1"
 
         const selfStat = await statItem(davPath, ctx)
-        const href = davPath === "/" ? "/" : davPath.endsWith("/") ? davPath : davPath + "/"
+        const href = "/dav" + (davPath === "/" ? "/" : davPath.endsWith("/") ? davPath : davPath + "/")
 
         let items: any[] = []
         if (depth !== "0") {
