@@ -177,7 +177,6 @@ webdavRouter.all("/*", async (c) => {
         // 但这里按 1 处理（绝大多数客户端只发 0/1，无限递归对云盘驱动代价过高）
         const depth = depthHeader === "0" ? "0" : "1"
 
-        const selfStat = await statItem(davPath, ctx)
         const href = "/dav" + (davPath === "/" ? "/" : davPath.endsWith("/") ? davPath : davPath + "/")
 
         let items: any[] = []
@@ -202,10 +201,7 @@ webdavRouter.all("/*", async (c) => {
           }
         }
 
-        const xml = buildWebDavPropfindResponse(href, items, {
-          modified: selfStat.item?.modified,
-          etag: selfStat.etag || undefined,
-        })
+        const xml = buildWebDavPropfindResponse(href, items, {})
         return c.body(xml, 207, {
           "Content-Type": "application/xml; charset=utf-8",
         })
