@@ -105,7 +105,7 @@ function deepMerge(target, patch, prefix = "", acc = { changed: [], leaves: [] }
 }
 
 function readJson(file) {
-  return JSON.parse(fs.readFileSync(file, "utf-8"))
+  return JSON.parse(fs.readFileSync(file, "utf-8").replace(/^\uFEFF/, ""))
 }
 
 /**
